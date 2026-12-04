@@ -1,6 +1,26 @@
 #pragma once
 
+#include "sdkconfig.h"
+#include "driver/gpio.h"
+
 #define CAN_NOMINAL_BITRATE 500000u
+
+// DashPilot wire ids are zero-based, despite the old can_interface.h comment.
+#define CAN_BUS_CHASSIS 0
+#define CAN_BUS_VEHICLE 1
+
+#if defined(CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC)
+
+// Reference: rafal83/Car-Light-Sync include/config.h and main/can_bus.c.
+// Preserve both the physical pins and the controller ids (CHASSIS=0, BODY=1).
+#define CAN0_CONTROLLER_ID   0
+#define CAN0_PIN_TX          GPIO_NUM_7
+#define CAN0_PIN_RX          GPIO_NUM_6
+#define CAN1_CONTROLLER_ID   1
+#define CAN1_PIN_TX          GPIO_NUM_15
+#define CAN1_PIN_RX          GPIO_NUM_14
+
+#else
 
 // --- SPI: CAN Interface 0 (MCP2518FDT) ---
 #define CAN0_SPI_HOST       SPI2_HOST
@@ -26,3 +46,5 @@
 #define LED_PIN_R           GPIO_NUM_39
 #define LED_PIN_G           GPIO_NUM_40
 #define LED_PIN_B           GPIO_NUM_41
+
+#endif

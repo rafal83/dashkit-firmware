@@ -1,0 +1,2 @@
+# Optional listen-only override; use a separate build directory from normal mode.
+CONFIG_DASHKIT_CAN_LISTEN_ONLY=y

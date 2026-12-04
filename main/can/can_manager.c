@@ -1,4 +1,5 @@
 #include "can_manager.h"
+#include "dashkit_config.h"
 #include "can_filter.h"
 #ifdef CONFIG_DASHKIT_USB_STREAM
 #include "usb_serial.h"
@@ -12,6 +13,7 @@
 #include "freertos/queue.h"
 #include <stdbool.h>
 #include <string.h>
+#include <stdatomic.h>
 
 static const char *TAG = "can_mgr";
 
@@ -22,6 +24,7 @@ static const char *TAG = "can_mgr";
 static can_interface_t *s_interfaces[CAN_MANAGER_MAX_INTERFACES];
 static int              s_iface_count = 0;
 static QueueHandle_t    s_rx_queue = NULL;
+static atomic_uint s_rx_dropped;
 
 // Callback invoked by CAN drivers from their RX tasks
 static void on_frame_received(const can_tagged_frame_t *frame, void *user_ctx)
@@ -51,11 +54,12 @@ static void on_frame_received(const can_tagged_frame_t *frame, void *user_ctx)
     can_tagged_frame_t stamped = *frame;
     stamped.timestamp_us = (uint32_t)esp_timer_get_time();
     // Drop frame if queue is full rather than blocking the driver
-    xQueueSend(s_rx_queue, &stamped, 0);
+    if (xQueueSend(s_rx_queue, &stamped, 0) != pdTRUE) atomic_fetch_add(&s_rx_dropped, 1);
 }
 
 esp_err_t can_manager_init(void)
 {
+    if (s_rx_queue) return ESP_ERR_INVALID_STATE;
     s_rx_queue = xQueueCreate(RX_QUEUE_DEPTH, sizeof(can_tagged_frame_t));
     if (!s_rx_queue) {
         return ESP_ERR_NO_MEM;
@@ -71,12 +75,19 @@ esp_err_t can_manager_init(void)
         return err;
     }
     s_iface_count = 0;
+    atomic_store(&s_rx_dropped, 0);
     ESP_LOGI(TAG, "CAN manager initialized (queue depth=%d)", RX_QUEUE_DEPTH);
     return ESP_OK;
 }
 
 esp_err_t can_manager_add_interface(can_interface_t *iface)
 {
+    if (!iface || !iface->init || !iface->start || !iface->stop || !iface->set_rx_callback) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (int i = 0; i < s_iface_count; i++) {
+        if (s_interfaces[i]->bus_id == iface->bus_id) return ESP_ERR_INVALID_ARG;
+    }
     if (s_iface_count >= CAN_MANAGER_MAX_INTERFACES) {
         return ESP_ERR_NO_MEM;
     }
@@ -105,10 +116,12 @@ esp_err_t can_manager_start(void)
 
 esp_err_t can_manager_stop(void)
 {
+    esp_err_t result = ESP_OK;
     for (int i = 0; i < s_iface_count; i++) {
-        s_interfaces[i]->stop(s_interfaces[i]);
+        esp_err_t err = s_interfaces[i]->stop(s_interfaces[i]);
+        if (result == ESP_OK && err != ESP_OK) result = err;
     }
-    return ESP_OK;
+    return result;
 }
 
 esp_err_t can_manager_receive(can_tagged_frame_t *frame, uint32_t timeout_ms)
@@ -123,6 +136,7 @@ esp_err_t can_manager_receive(can_tagged_frame_t *frame, uint32_t timeout_ms)
 esp_err_t can_manager_send(uint8_t bus_id, const can_frame_t *frame)
 {
     if (!frame) return ESP_ERR_INVALID_ARG;
+    if (DASHKIT_LISTEN_ONLY) return ESP_ERR_NOT_SUPPORTED;
     for (int i = 0; i < s_iface_count; i++) {
         if (s_interfaces[i]->bus_id == bus_id) {
             if (!s_interfaces[i]->send) return ESP_ERR_NOT_SUPPORTED;
@@ -135,6 +149,7 @@ esp_err_t can_manager_send(uint8_t bus_id, const can_frame_t *frame)
 
 esp_err_t can_manager_inject(const can_tagged_frame_t *frame)
 {
+    if (!frame || frame->frame.dlc > CAN_MAX_DATA_LEN) return ESP_ERR_INVALID_ARG;
     if (!s_rx_queue) return ESP_ERR_INVALID_STATE;
     if (!can_filter_should_forward(frame->bus_id, frame->frame.id)) {
         return ESP_OK;  // Silently dropped by filter
@@ -145,4 +160,9 @@ esp_err_t can_manager_inject(const can_tagged_frame_t *frame)
         return ESP_OK;
     }
     return ESP_ERR_NO_MEM;
+}
+
+uint32_t can_manager_rx_dropped(void)
+{
+    return atomic_load(&s_rx_dropped);
 }

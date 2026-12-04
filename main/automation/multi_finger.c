@@ -1,4 +1,5 @@
 #include "automation.h"
+#include "dashkit_config.h"
 #include "multi_finger.h"
 #include "vehicle_control.h"
 #include "battery_preheat.h"
@@ -103,6 +104,7 @@ static void set_action(uint8_t fingers, uint8_t action)
 
 static void fire_action(uint8_t fingers, uint8_t action)
 {
+    if (DASHKIT_LISTEN_ONLY) return;
     switch (action) {
     case MULTI_FINGER_ACTION_GLOVEBOX:
         ESP_LOGI(TAG, "%u-finger tap -> glovebox", fingers);

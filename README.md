@@ -89,6 +89,14 @@ Projects people have built on top of DashKit:
 
 ## Building
 
+For standalone DashKit on **ESP32-C6 / 4 MiB / dual native TWAI** using the
+Car-Light-Sync wiring, see [the hardware port guide](docs/esp32c6.md). Build
+with `python tools/build_firmware.py --board c6 build` in an activated ESP-IDF
+shell (read/write normal mode on both CAN buses; pass `--can-mode listen-only`
+for passive commissioning). The original S3 hardware remains the default for
+`idf.py build`; `python tools/build_firmware.py --board s3 build` builds it in an
+isolated directory.
+
 ### Prerequisites
 
 - macOS with [Homebrew](https://brew.sh)

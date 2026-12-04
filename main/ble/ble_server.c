@@ -736,6 +736,7 @@ static int gatt_control_access(uint16_t conn_handle, uint16_t attr_handle,
     }
 
     esp_err_t err = vehicle_control_submit(opcode, value);
+    if (err == ESP_ERR_NOT_SUPPORTED) return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
     if (err == ESP_ERR_INVALID_ARG) {
         return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
     }

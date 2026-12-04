@@ -13,6 +13,16 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: s3
+            args: --board s3
+          - profile: c6-listen-only
+            args: --board c6 --can-mode listen-only
+          - profile: c6-normal
+            args: --board c6 --can-mode normal
     steps:
       - uses: actions/checkout@v4
 
@@ -35,13 +45,13 @@ jobs:
             esp-idf
             .git/modules/esp-idf
             ~/.espressif
-          key: idf-${{ runner.os }}-${{ steps.keys.outputs.idf }}-${{ steps.keys.outputs.py }}
+          key: idf-dual-target-${{ runner.os }}-${{ steps.keys.outputs.idf }}-${{ steps.keys.outputs.py }}
 
       - name: Fetch ESP-IDF and install toolchain
         if: steps.cache-idf.outputs.cache-hit != 'true'
         run: |
           git submodule update --init --recursive
-          ./esp-idf/install.sh esp32s3
+          ./esp-idf/install.sh esp32s3,esp32c6
 
       # Compiler cache: makes the compile step itself fast on repeat builds.
       # Key on the commit so every run saves; restore-keys picks the newest.
@@ -49,8 +59,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ccache
-          key: ccache-${{ runner.os }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-
+          key: ccache-${{ runner.os }}-${{ matrix.profile }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.profile }}-
 
       - name: Install ccache
         run: sudo apt-get update -qq && sudo apt-get install -y ccache
@@ -61,14 +71,26 @@ jobs:
           CCACHE_DIR: /home/runner/.ccache
         run: |
           . ./esp-idf/export.sh
-          idf.py build
+          python tools/build_firmware.py ${{ matrix.args }} build
           ccache -s
+
+      - name: Package hardware-specific USB and OTA images
+        run: |
+          . ./esp-idf/export.sh
+          python tools/package_firmware.py build/${{ matrix.profile }}
 
       - name: Upload firmware binary
         uses: actions/upload-artifact@v4
         with:
-          name: dashkit-firmware-${{ github.sha }}
-          path: build/dashkit-firmware.bin
+          name: dashkit-firmware-${{ matrix.profile }}-${{ github.sha }}
+          path: |
+            build/artifacts/${{ matrix.profile }}.zip
+            build/${{ matrix.profile }}/dashkit-firmware.bin
+            build/${{ matrix.profile }}/bootloader/bootloader.bin
+            build/${{ matrix.profile }}/partition_table/partition-table.bin
+            build/${{ matrix.profile }}/ota_data_initial.bin
+            build/${{ matrix.profile }}/flash_args
+            build/${{ matrix.profile }}/sdkconfig
           retention-days: 14
 
   # Host-side Tesla crypto/session unit tests. No ESP-IDF needed:
@@ -96,6 +118,12 @@ jobs:
 
       - name: Run CAN host tests (DBC engine, MCP251xFD core against a chip model, app CAN filter)
         run: bash tools/test/run_can_host_test.sh
+
+      - name: Run DBC and filter tests with classic-only C6 frame storage
+        run: bash tools/test/run_can_host_test.sh --c6
+
+      - name: Run dual TWAI host tests (listen-only and normal)
+        run: bash tools/test/run_native_twai_test.sh
 
       - name: Run USB protocol host tests
         run: bash tools/test/run_usb_protocol_test.sh

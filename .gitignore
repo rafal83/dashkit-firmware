@@ -7,4 +7,6 @@ dependencies.lock
 .DS_Store
 .idea/
 .cache
+backups/
+__pycache__/
 CLAUDE.md

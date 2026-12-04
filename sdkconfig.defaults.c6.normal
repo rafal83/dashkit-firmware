@@ -1,0 +1,2 @@
+# Explicit opt-in; use a different build directory from listen-only.
+CONFIG_DASHKIT_CAN_LISTEN_ONLY=n

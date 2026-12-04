@@ -1,4 +1,5 @@
 #include "vehicle_control.h"
+#include "dashkit_config.h"
 #include "dbc.h"
 #include "automation_manager.h"
 #include "ble_server.h"
@@ -372,13 +373,18 @@ static void vehicle_control_task(void *arg)
 esp_err_t vehicle_control_init(void)
 {
     s_queue = xQueueCreate(8, sizeof(vc_request_t));
-    s_unlatch_sem = xSemaphoreCreateBinary();
-    if (!s_queue || !s_unlatch_sem) {
+    if (!DASHKIT_LISTEN_ONLY) s_unlatch_sem = xSemaphoreCreateBinary();
+    if (!s_queue || (!DASHKIT_LISTEN_ONLY && !s_unlatch_sem)) {
         return ESP_ERR_NO_MEM;
     }
-    xTaskCreatePinnedToCore(vehicle_control_task, "veh_ctrl", 4096, NULL, 5, NULL, 0);
-    xTaskCreatePinnedToCore(inject_task, "vc_inject", 4096, NULL, 5, NULL, 0);
-    if (CAN_LISTEN_ONLY) {
+    if (xTaskCreatePinnedToCore(vehicle_control_task, "veh_ctrl", 4096, NULL, 5, NULL, 0) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    if (!DASHKIT_LISTEN_ONLY) {
+        if (xTaskCreatePinnedToCore(inject_task, "vc_inject", 4096, NULL, 5, NULL, 0) != pdPASS) {
+            return ESP_ERR_NO_MEM;
+        }
+    } else {
         ESP_LOGW(TAG, "listen-only build: vehicle controls disabled");
         return ESP_OK;
     }
@@ -388,6 +394,11 @@ esp_err_t vehicle_control_init(void)
 
 esp_err_t vehicle_control_submit(uint8_t opcode, uint16_t value)
 {
+#ifdef CONFIG_DASHKIT_CAN_LISTEN_ONLY
+    if (opcode != VC_CMD_ENTER_PAIRING && opcode != VC_CMD_REBOOT) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+#endif
     if (!s_queue) {
         return ESP_ERR_INVALID_STATE;
     }

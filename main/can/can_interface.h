@@ -1,12 +1,17 @@
 #pragma once
 
 #include "esp_err.h"
+#include "sdkconfig.h"
 #include <stdint.h>
 #include <stdbool.h>
 
-#define CAN_MAX_DATA_LEN  64  // CAN FD supports up to 64 bytes
+#ifdef CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC
+#define CAN_MAX_DATA_LEN  8   // Native TWAI: classic CAN only; saves queue RAM
+#else
+#define CAN_MAX_DATA_LEN  64  // Original MCP2518FD hardware retains CAN FD storage
+#endif
 
-#ifdef CONFIG_DASHKIT_LISTEN_ONLY
+#if defined(CONFIG_DASHKIT_LISTEN_ONLY) || defined(CONFIG_DASHKIT_CAN_LISTEN_ONLY)
 #define CAN_LISTEN_ONLY  1
 #else
 #define CAN_LISTEN_ONLY  0
@@ -15,7 +20,7 @@
 typedef struct {
     uint32_t id;           // Arbitration ID (11-bit standard or 29-bit extended)
     uint8_t  data[CAN_MAX_DATA_LEN];
-    uint8_t  dlc;          // Data Length Code
+    uint8_t  dlc;          // Payload length in bytes (not encoded FD DLC)
     bool     extended;     // true = 29-bit extended ID
     bool     fd;           // true = CAN FD frame
     bool     brs;          // true = bit rate switch (CAN FD)
@@ -40,6 +45,6 @@ typedef struct can_interface {
     esp_err_t (*send)(struct can_interface *self, const can_frame_t *frame);
     void (*set_rx_callback)(struct can_interface *self, can_rx_callback_t cb, void *user_ctx);
 
-    uint8_t bus_id;        // Bus index (1-based, matching DashPilot convention)
+    uint8_t bus_id;        // DashPilot bus index: 0=chassis, 1=vehicle/body
     void   *ctx;           // Driver-specific context
 } can_interface_t;

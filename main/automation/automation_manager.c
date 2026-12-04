@@ -1,4 +1,5 @@
 #include "automation_manager.h"
+#include "dashkit_config.h"
 #include "automation.h"
 #include "can_manager.h"
 
@@ -45,11 +46,11 @@ static void tick_cb(void *arg)
 
 esp_err_t automation_manager_init(void)
 {
-    if (CAN_LISTEN_ONLY) {
-        ESP_LOGW(TAG, "listen-only build: automations disabled");
-        return ESP_OK;
-    }
-
+    int initialized = 0;
+#ifdef CONFIG_DASHKIT_LISTEN_ONLY
+    ESP_LOGW(TAG, "listen-only build: automations disabled");
+    return ESP_OK;
+#endif
     if (g_automation_count > AM_MAX_AUTOMATIONS) {
         ESP_LOGE(TAG, "too many automations (%d > %d)",
                  g_automation_count, AM_MAX_AUTOMATIONS);
@@ -58,6 +59,10 @@ esp_err_t automation_manager_init(void)
 
     for (int a = 0; a < g_automation_count; a++) {
         automation_t *au = g_automations[a];
+
+        // Preserve the passive five-finger factory reset, but never start
+        // vehicle injectors/timers from persisted settings during commissioning.
+        if (DASHKIT_LISTEN_ONLY && au != &multi_finger_automation) continue;
 
         if (au->init) {
             au->init(au);
@@ -82,17 +87,21 @@ esp_err_t automation_manager_init(void)
 
         ESP_LOGI(TAG, "automation '%s' (tick %" PRIu32 "ms)",
                  au->name, au->tick_period_ms);
+        initialized++;
     }
 
-    ESP_LOGI(TAG, "initialized %d automations", g_automation_count);
+    ESP_LOGI(TAG, "initialized %d automations (listen-only=%d)", initialized, DASHKIT_LISTEN_ONLY);
     return ESP_OK;
 }
 
 void automation_manager_on_frame(const can_tagged_frame_t *frame)
 {
-    if (CAN_LISTEN_ONLY) return;
+#ifdef CONFIG_DASHKIT_LISTEN_ONLY
+    return;
+#endif
     for (int a = 0; a < g_automation_count; a++) {
         automation_t *au = g_automations[a];
+        if (DASHKIT_LISTEN_ONLY && au != &multi_finger_automation) continue;
         if (au->on_frame) {
             au->on_frame(au, frame);
         }
@@ -101,7 +110,7 @@ void automation_manager_on_frame(const can_tagged_frame_t *frame)
 
 void automation_manager_config(uint8_t opcode, uint16_t value)
 {
-    if (CAN_LISTEN_ONLY) return;
+    if (DASHKIT_LISTEN_ONLY) return;
     for (int a = 0; a < g_automation_count; a++) {
         automation_t *au = g_automations[a];
         if (au->on_config) {

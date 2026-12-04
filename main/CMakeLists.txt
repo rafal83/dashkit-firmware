@@ -19,6 +19,12 @@ if(CONFIG_DASHKIT_BTHOME)
     list(APPEND BTHOME_SRCS "bthome/bthome.c")
 endif()
 
+if(CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC)
+    set(HARDWARE_SRCS "can/native_twai.c" "led_ws2812.c")
+else()
+    set(HARDWARE_SRCS "can/mcp251xfd.c" "can/mcp251xfd_stream.c" "led.c")
+endif()
+
 set(USB_SRCS "")
 if(CONFIG_DASHKIT_USB_STREAM)
     list(APPEND USB_SRCS "usb/usb_serial.c")
@@ -27,9 +33,8 @@ endif()
 idf_component_register(
     SRCS
         "main.c"
-        "led.c"
-        "can/mcp251xfd.c"
-        "can/mcp251xfd_stream.c"
+        ${HARDWARE_SRCS}
+        "can/can_hardware.c"
         "can/can_manager.c"
         "can/can_filter.c"
         "can/dbc/dbc.c"

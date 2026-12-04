@@ -8,6 +8,39 @@
 # BLE central role from the build, so the stack stays exactly as a
 # dashboard-only device expects it.
 menu "DashKit"
+    choice DASHKIT_BOARD
+        prompt "Hardware"
+        default DASHKIT_BOARD_CAR_LIGHT_SYNC if IDF_TARGET_ESP32C6
+        default DASHKIT_BOARD_ORIGINAL
+
+        config DASHKIT_BOARD_ORIGINAL
+            bool "Original DashKit (ESP32-S3, dual MCP2518FD)"
+            depends on IDF_TARGET_ESP32S3
+
+        config DASHKIT_BOARD_CAR_LIGHT_SYNC
+            bool "Car-Light-Sync hardware (ESP32-C6, dual native TWAI)"
+            depends on IDF_TARGET_ESP32C6
+    endchoice
+
+    config DASHKIT_CAN_LISTEN_ONLY
+        bool "CAN listen-only commissioning (vehicle commands disabled)"
+        depends on DASHKIT_BOARD_CAR_LIGHT_SYNC
+        default n
+        help
+            Hardware listen-only: no data, ACK or error frames are transmitted.
+            Vehicle controls, transmitting automations and Tesla BLE sessions
+            are disabled, including settings previously persisted in NVS.
+            DashPilot telemetry, pairing, filtering and OTA remain available.
+
+    config DASHKIT_STATUS_LED_GPIO
+        int "WS2812 status LED GPIO (-1 disables)"
+        depends on DASHKIT_BOARD_CAR_LIGHT_SYNC
+        range -1 30
+        default 8
+        help
+            Integrated status LED from the reference board. GPIO 5 (external
+            lighting) and the I2S pins are unused by DashKit.
+
     config DASHKIT_TESLA_BLE
         bool "Tesla BLE vehicle-command client"
         depends on BT_ENABLED && BT_NIMBLE_ENABLED

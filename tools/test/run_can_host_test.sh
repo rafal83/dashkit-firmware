@@ -11,6 +11,8 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "${OUT}"' EXIT
 
 INC=(-I "${SCRIPT_DIR}/shim" -I "${REPO_ROOT}/main/can" -I "${REPO_ROOT}/main/can/dbc" -I "${REPO_ROOT}/main")
+# Check the same DBC/filter contracts with the smaller C6 frame storage too.
+if [[ "${1:-}" == "--c6" ]]; then INC+=(-DCONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC=1); fi
 SAN=(-fsanitize=address,undefined -fno-sanitize-recover=all -g)
 
 echo "==> DBC engine"

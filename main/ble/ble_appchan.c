@@ -1,4 +1,5 @@
 #include "ble_appchan.h"
+#include "dashkit_config.h"
 #include "ble_server.h"
 
 #include "esp_log.h"
@@ -90,6 +91,8 @@ static int app_cmd_access(uint16_t conn_handle, uint16_t attr_handle,
     uint16_t copy_len = len < sizeof(buf) ? len : sizeof(buf);
     os_mbuf_copydata(ctxt->om, 0, copy_len, buf);
     uint8_t opcode = buf[0];
+
+    if (DASHKIT_LISTEN_ONLY) return BLE_ATT_ERR_REQ_NOT_SUPPORTED;
 
 #if CONFIG_DASHKIT_TESLA_BLE
     esp_err_t err;

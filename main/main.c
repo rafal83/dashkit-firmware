@@ -1,4 +1,5 @@
 #include "board.h"
+#include "dashkit_config.h"
 #include "led.h"
 #include "can_interface.h"
 #include "can_manager.h"
@@ -9,7 +10,7 @@
 #include "dbc.h"
 #include "automation_manager.h"
 #include "vehicle_control.h"
-#include "mcp251xfd.h"
+#include "can_hardware.h"
 #include "ble_server.h"
 #include "ble_ota.h"
 #include "ble_appchan.h"
@@ -25,6 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <string.h>
+#include <inttypes.h>
 
 #if !defined(CONFIG_BT_NIMBLE_NVS_PERSIST) || (CONFIG_BT_NIMBLE_NVS_PERSIST != 1)
 #error "CONFIG_BT_NIMBLE_NVS_PERSIST must be enabled (bonds would be RAM-only)"
@@ -43,6 +45,16 @@
 #endif
 
 static const char *TAG = "main";
+
+#if CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC
+static void diagnostics_cb(void *arg)
+{
+    (void)arg;
+    can_hardware_log_stats();
+    ESP_LOGI("can_stats", "bridge_dropped=%" PRIu32 " heap=%" PRIu32 " min_heap=%" PRIu32,
+             can_manager_rx_dropped(), esp_get_free_heap_size(), esp_get_minimum_free_heap_size());
+}
+#endif
 
 // Commit the running image after it has survived a stable boot window (OTA
 // rollback: PENDING_VERIFY -> VALID, so the next reboot does not roll back).
@@ -179,54 +191,15 @@ void app_main(void)
 
     ESP_ERROR_CHECK(vehicle_control_init());
 
-    // CAN interface 0 (MCP2518FD)
-    mcp251xfd_config_t can0_cfg = {
-        .spi_host     = CAN0_SPI_HOST,
-        .pin_mosi     = CAN0_PIN_MOSI,
-        .pin_sclk     = CAN0_PIN_SCLK,
-        .pin_miso     = CAN0_PIN_MISO,
-        .pin_cs       = CAN0_PIN_CS,
-        .pin_int      = CAN0_PIN_INT,
-        .spi_clock_hz = CAN0_SPI_CLOCK_HZ,
-        .osc_freq_hz  = CAN0_OSC_FREQ_HZ,
-        .bitrate      = CAN_NOMINAL_BITRATE,
-        .bitrate_data = 0,
-        .bus_id       = 0,
-    };
-    can_interface_t *can0 = mcp251xfd_create(&can0_cfg);
-    if (!can0) {
-        ESP_LOGE(TAG, "Failed to create CAN0 interface");
-        led_set_color(LED_COLOR_RED);
-        return;
-    }
-    ESP_ERROR_CHECK(can_manager_add_interface(can0));
-
-    // CAN interface 1 (MCP2518FD, shares SPI2 bus with CAN0)
-    mcp251xfd_config_t can1_cfg = {
-        .spi_host     = CAN1_SPI_HOST,
-        .pin_mosi     = CAN1_PIN_MOSI,
-        .pin_sclk     = CAN1_PIN_SCLK,
-        .pin_miso     = CAN1_PIN_MISO,
-        .pin_cs       = CAN1_PIN_CS,
-        .pin_int      = CAN1_PIN_INT,
-        .spi_clock_hz = CAN1_SPI_CLOCK_HZ,
-        .osc_freq_hz  = CAN1_OSC_FREQ_HZ,
-        .bitrate      = CAN_NOMINAL_BITRATE,
-        .bitrate_data = 0,
-        .bus_id       = 1,
-    };
-    can_interface_t *can1 = mcp251xfd_create(&can1_cfg);
-    if (!can1) {
-        ESP_LOGE(TAG, "Failed to create CAN1 interface");
-        led_set_color(LED_COLOR_RED);
-        return;
-    }
-    ESP_ERROR_CHECK(can_manager_add_interface(can1));
+    ESP_LOGI(TAG, "CAN commissioning listen-only=%d; vehicle commands %s",
+             DASHKIT_LISTEN_ONLY, DASHKIT_LISTEN_ONLY ? "DISABLED" : "enabled");
+    ESP_ERROR_CHECK(can_hardware_register());
 
     // Start CAN
     err = can_manager_start();
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "CAN manager start failed");
+        can_manager_stop();
         led_set_color(LED_COLOR_RED);
         return;
     }
@@ -238,19 +211,23 @@ void app_main(void)
     ESP_ERROR_CHECK(ble_server_start());
 
 #if defined(CONFIG_DASHKIT_TESLA_BLE)
-    // Boot canary for the Tesla link: role state must be visible and a missing
-    // key/link must not be silent. The app provisions the car (opcode 0x04)
-    // and starts enrollment (0x01); until then the firmware only reports
-    // "never enrolled".
-    ESP_LOGI(TAG, "Tesla BLE: enabled (central=%d). Persistent VCSEC status "
-                  "poll; enrollment is provisioned + started from the app.",
-             CONFIG_BT_NIMBLE_ROLE_CENTRAL);
-    ESP_ERROR_CHECK(tesla_pairing_init());
-    ESP_ERROR_CHECK(tesla_ble_client_init());
+    if (!DASHKIT_LISTEN_ONLY) {
+        // The app provisions the car (0x04) and starts enrollment (0x01).
+        // Commissioning never opens a Tesla session, even with an existing key.
+        ESP_LOGI(TAG, "Tesla BLE: enabled (central=%d). Persistent VCSEC status "
+                      "poll; enrollment is provisioned + started from the app.",
+                 CONFIG_BT_NIMBLE_ROLE_CENTRAL);
+        ESP_ERROR_CHECK(tesla_pairing_init());
+        ESP_ERROR_CHECK(tesla_ble_client_init());
+    }
 #endif
 
     // Bridge task: CAN -> BLE
-    xTaskCreatePinnedToCore(can_to_ble_task, "can2ble", 8192, NULL, 5, NULL, 0);
+    if (xTaskCreatePinnedToCore(can_to_ble_task, "can2ble", 8192, NULL, 5, NULL, 0) != pdPASS) {
+        ESP_LOGE(TAG, "Cannot start CAN/BLE bridge");
+        led_set_color(LED_COLOR_RED);
+        return; // Do not validate an OTA image that failed to start its bridge.
+    }
 
     ESP_LOGI(TAG, "DashKit firmware ready");
 
@@ -264,4 +241,13 @@ void app_main(void)
     ESP_ERROR_CHECK(esp_timer_start_once(mv_timer, MARK_VALID_DELAY_MS * 1000ULL));
 
     led_set_color(LED_COLOR_GREEN);
+
+#if CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC
+    const esp_timer_create_args_t diag_args = {
+        .callback = diagnostics_cb, .name = "can_stats",
+    };
+    esp_timer_handle_t diag_timer;
+    ESP_ERROR_CHECK(esp_timer_create(&diag_args, &diag_timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(diag_timer, 5000000));
+#endif
 }
