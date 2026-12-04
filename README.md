@@ -1,11 +1,11 @@
 # DashKit Firmware
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/naTZgwVqvA)
-![Version](https://img.shields.io/badge/version-0.3.1-brightgreen)
-![ESP32-S3](https://img.shields.io/badge/ESP32--S3-ESP--IDF%205.4-E7352C?logo=espressif&logoColor=white)
+![Version](https://img.shields.io/badge/version-0.3.2-brightgreen)
+![ESP32-C6](https://img.shields.io/badge/ESP32--C6-Dual%20TWAI%20%7C%20ESP--IDF%205.4-E7352C?logo=espressif&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Firmware for **DashKit**, an ESP32-S3 controller for Tesla vehicles. DashKit plugs into the car's CAN buses so you can **control the car**, run **automations** on the device, and feed **live vehicle data** to the [DashPilot](https://github.com/softwiredtech/dashpilot) app.
+Firmware for **DashKit** on **ESP32-C6** with **dual native TWAI controllers** (Car-Light-Sync 4 MiB hardware; original ESP32-S3 / dual MCP2518FD hardware also supported) for Tesla vehicles. DashKit plugs into the car's CAN buses so you can **control the car**, run **automations** on the device, and feed **live vehicle data** to the [DashPilot](https://github.com/softwiredtech/dashpilot) app.
 
 - 🎛️ **[Vehicle controls](#vehicle-controls)**: open the frunk or glovebox, fold the mirrors, preheat the battery and more, from your phone or a gesture on the center screen
 - ⚡ **[Automations](#automations)**: behaviours that run on DashKit itself, even with no phone connected
@@ -36,7 +36,7 @@ DashPilot sends these commands to DashKit, and DashKit turns them into CAN frame
 
 ## Live data for DashPilot
 
-- Two CAN buses (chassis + vehicle), each on its own MCP2518FD controller.
+- Two classic CAN buses at 500 kbit/s (chassis + vehicle), each on its own native ESP32-C6 TWAI controller (`TWAI0` and `TWAI1` in read/write `TWAI_MODE_NORMAL`; dual MCP2518FD over SPI also supported on the original S3 board).
 - Both buses are received in full, in chunks. The firmware's own features act on the messages listed in `dbc/used_messages.txt`; the app gets the messages it asked for (or, if it hasn't asked, the listed ones).
 - An on-device DBC signal layer decodes and caches the latest value of every message it tracks. Automations read signals by name rather than by raw bytes.
 - Frames are streamed to the phone over an encrypted, bonded BLE link.
@@ -89,62 +89,58 @@ Projects people have built on top of DashKit:
 
 ## Building
 
-For standalone DashKit on **ESP32-C6 / 4 MiB / dual native TWAI** using the
-Car-Light-Sync wiring, see [the hardware port guide](docs/esp32c6.md). Build
-with `python tools/build_firmware.py --board c6 build` in an activated ESP-IDF
-shell (read/write normal mode on both CAN buses; pass `--can-mode listen-only`
-for passive commissioning). The original S3 hardware remains the default for
-`idf.py build`; `python tools/build_firmware.py --board s3 build` builds it in an
-isolated directory.
+See [docs/esp32c6.md](docs/esp32c6.md) for the complete **ESP32-C6 / 4 MiB / dual native TWAI** port guide, backup procedure, and OTA details.
 
-### Prerequisites
-
-- macOS with [Homebrew](https://brew.sh)
-- USB cable for flashing
-
-### Setup
+### Setup (Linux / macOS / Windows)
 
 ```bash
-brew install cmake ninja dfu-util
 git submodule update --init --recursive
-./esp-idf/install.sh esp32s3
+./esp-idf/install.sh esp32c6,esp32s3   # Windows PowerShell: .\esp-idf\install.ps1 esp32c6,esp32s3
 ```
 
-Activate ESP-IDF in every new terminal session (or add it to your `~/.zshrc`):
+Activate ESP-IDF in your terminal session:
 
 ```bash
-. ./esp-idf/export.sh
+. ./esp-idf/export.sh                  # Windows PowerShell: .\esp-idf\export.ps1
 ```
 
-### Build & flash
+### Build, package & flash (ESP32-C6 dual TWAI)
 
 ```bash
-idf.py set-target esp32s3
-idf.py build
-idf.py flash monitor
+# Default: ESP32-C6 in normal read/write mode on both TWAI buses (build/c6-normal)
+python tools/build_firmware.py build
+
+# Flash over USB (preserves existing NVS / BLE bonds) and open serial monitor
+python tools/build_firmware.py --port COM13 flash monitor
+
+# Package USB factory image (factory.bin) + BLE OTA image (dashkit-firmware.bin)
+python tools/package_firmware.py build/c6-normal
+
+# Optional passive listen-only build (vehicle commands & CAN TX disabled)
+python tools/build_firmware.py --can-mode listen-only build
 ```
 
-Press `Ctrl+]` to exit the serial monitor.
+Press `Ctrl+]` to exit the serial monitor. For BLE OTA updates from DashPilot, always use `dashkit-firmware.bin` (never `factory.bin`).
+
+To build for the original **ESP32-S3** (16 MiB, dual MCP2518FD) hardware instead:
+
+```bash
+python tools/build_firmware.py --board s3 build
+```
 
 ### Configuration
 
 Options under `idf.py menuconfig` → **DashKit**:
 
-| Option | Default | |
-|--------|---------|---|
-| `CONFIG_DASHKIT_TESLA_BLE` | y | Tesla BLE vehicle-command client |
-| `CONFIG_DASHKIT_BTHOME` | n | BTHome / Shelly BLU button listener |
-| `CONFIG_DASHKIT_BTHOME_ALLOWED` | "" | Comma-separated button addresses allowed to trigger controls (from the "BTHome device … seen" log line) |
-| `CONFIG_DASHKIT_LISTEN_ONLY` | n | Listen-only build: the CAN controllers never transmit, ACK or send error frames; vehicle controls and automations are disabled |
-
-Run `idf.py fullclean && idf.py build` after changing options.
-
-To build the listen-only variant without touching your normal build:
-
-```bash
-idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
-  -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.listen-only" build
-```
+| Option | Default (C6) | Description |
+|--------|--------------|-------------|
+| `CONFIG_DASHKIT_BOARD_CAR_LIGHT_SYNC` | `y` | ESP32-C6 hardware with dual native TWAI controllers (`TWAI0` + `TWAI1`) |
+| `CONFIG_DASHKIT_CAN_LISTEN_ONLY` | `n` | C6 listen-only mode (`n` = normal read/write CAN TX + vehicle controls enabled) |
+| `CONFIG_DASHKIT_STATUS_LED_GPIO` | `8` | Integrated WS2812 status LED GPIO (`-1` disables) |
+| `CONFIG_DASHKIT_TESLA_BLE` | `y` | Tesla BLE vehicle-command client |
+| `CONFIG_DASHKIT_BTHOME` | `n` | BTHome / Shelly BLU button listener |
+| `CONFIG_DASHKIT_BTHOME_ALLOWED` | `""` | Comma-separated button addresses allowed to trigger controls (from the "BTHome device … seen" log line) |
+| `CONFIG_DASHKIT_LISTEN_ONLY` | `n` | Global listen-only build option (disables CAN TX, vehicle controls and automations) |
 
 ## Web installer
 
@@ -159,7 +155,7 @@ idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
 
 | Path | Contents |
 |------|----------|
-| `main/can/` | MCP251xFD driver, CAN manager, app CAN filter, DBC signal layer |
+| `main/can/` | Native ESP32-C6 dual TWAI driver (`native_twai.c`), S3 MCP251xFD driver, CAN hardware abstraction, CAN manager, app CAN filter, DBC signal layer |
 | `main/ble/` | NimBLE GATT server, OTA service, app channel |
 | `main/controls/` | Vehicle control commands, battery preheat |
 | `main/automation/` | One file per automation, plus the registry |
@@ -167,7 +163,8 @@ idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
 | `main/bthome/` | BTHome button listener |
 | `components/tesla-protocol/` | Tesla vehicle-command crypto, session, protobufs |
 | `dbc/` | Vehicle DBC and the `used_messages.txt` manifest |
-| `tools/` | DBC/proto codegen, host tests, OTA publishing |
+| `docs/` | ESP32-C6 dual-TWAI port guide and validation report |
+| `tools/` | Build/packaging/backup scripts (`build_firmware.py`, `package_firmware.py`, `backup_flash.py`), DBC/proto codegen, host tests |
 | `web-flasher/` | Browser installer: erases a DashKit over USB and flashes the latest published release |
 
 The DBC tables (`main/can/dbc/dbc_generated.{c,h}`) are generated from `dbc/used_messages.txt` and committed. If `tools/.venv` exists, `idf.py build` regenerates them automatically:
@@ -178,16 +175,29 @@ python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements
 
 ## Hardware
 
+### ESP32-C6 — Dual Native TWAI (Car-Light-Sync, 4 MiB Flash)
+
+| Function | Peripheral | GPIO | Details |
+|----------|------------|------|---------|
+| **CHASSIS CAN** (bus `0`) | Native `TWAI0` | TX `7` / RX `6` | 500 kbit/s classic CAN, `TWAI_MODE_NORMAL` (read/write + bus-off recovery) |
+| **BODY / VEHICLE CAN** (bus `1`) | Native `TWAI1` | TX `15` / RX `14` | 500 kbit/s classic CAN, `TWAI_MODE_NORMAL` (read/write + bus-off recovery) |
+| **Status LED** | WS2812 (RMT) | `8` | GRB, 10% brightness (blue = boot, green = ready, cyan = BLE key pairing, red = error) |
+| **USB Console / Flash** | USB Serial/JTAG | `12` (D-) / `13` (D+) | Flashing and periodic 5 s CAN/heap diagnostics |
+
+Both CAN buses use the ESP32-C6's two independent on-chip TWAI v2 controllers connected to external 3.3 V CAN transceivers (no SPI bus or external CAN controller required). Flash layout (`partitions.c6.csv`) provides 24 KiB NVS and two symmetric 1,984 KiB (`0x1F0000`) OTA slots with automatic rollback.
+
+<details>
+<summary>Original ESP32-S3 hardware (dual MCP2518FD over SPI, 16 MiB Flash)</summary>
+
 | Function | GPIO |
 |----------|------|
-| SPI MOSI | 11 |
-| SPI SCLK | 12 |
-| SPI MISO | 13 |
-| CAN0 CS / INT | 10 / 9 |
-| CAN1 CS / INT | 7 / 8 |
-| LED Red / Green / Blue | 39 / 40 / 41 |
+| SPI MOSI / SCLK / MISO | `11` / `12` / `13` |
+| CAN0 CS / INT | `10` / `9` |
+| CAN1 CS / INT | `7` / `8` |
+| LED Red / Green / Blue | `39` / `40` / `41` |
 
-Both CAN controllers are MCP2518FD with 40 MHz crystals and share the SPI2 bus at 10 MHz.
+Both CAN controllers are MCP2518FD with 40 MHz crystals sharing SPI2 at 10 MHz.
+</details>
 
 ## License
 

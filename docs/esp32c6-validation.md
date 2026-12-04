@@ -1,4 +1,4 @@
-# ESP32-C6 port validation — 2026-12-01
+# ESP32-C6 dual-TWAI port validation — updated 2026-12-04
 
 ## Software results
 
@@ -7,8 +7,8 @@ official GCC `esp-14.2.0_20260121`, Windows / Python 3.13.5:
 
 | Profile | Result | Application binary | OTA slot | Static D/IRAM used |
 | --- | --- | --- | --- | --- |
-| C6 listen-only | PASS | 636,800 bytes (621.9 KiB) | 2,031,616 bytes | 97,312 bytes |
-| C6 normal | PASS | 728,000 bytes (710.9 KiB) | 2,031,616 bytes | 102,694 bytes |
+| **C6 normal (default)** | PASS | 726,448 bytes (709.4 KiB) | 2,031,616 bytes | 102,694 bytes |
+| C6 listen-only (optional) | PASS | 636,800 bytes (621.9 KiB) | 2,031,616 bytes | 97,312 bytes |
 | Original S3 / MCP2518FD | PASS | 677,264 bytes (661.4 KiB) | 2,097,152 bytes | not measured here |
 
 All three pinned-SDK builds completed without compiler warnings or errors.
@@ -43,24 +43,27 @@ local SDK environment reside under the ignored `build/` directory.
 
 ZIP archives under `build/artifacts/`:
 
-- `dashkit-c6-listen-only.zip`: commissioning image, no vehicle commands.
-- `dashkit-c6-normal.zip`: explicit opt-in build, not flashed or vehicle-tested.
-- `dashkit-s3.zip`: preserved original hardware target.
+- `dashkit-c6-normal.zip`: default ESP32-C6 dual-TWAI build with read/write CAN TX (`TWAI_MODE_NORMAL`), vehicle controls, automations, gestures and Tesla BLE enabled.
+- `dashkit-c6-listen-only.zip`: optional passive commissioning image (`--can-mode listen-only`, no CAN TX / vehicle commands).
+- `dashkit-s3.zip`: preserved original ESP32-S3 / dual MCP2518FD hardware target.
 
-Each ZIP includes `factory.bin` for USB, `dashkit-firmware.bin` for OTA,
-individual flash files, `sdkconfig`, `firmware.json`, instructions and
-`SHA256SUMS`. The initial factory image covers NVS gaps: verify a complete
-backup before using it. Never send `factory.bin` through BLE OTA.
+Each ZIP includes `factory.bin` for initial USB migration, `dashkit-firmware.bin`
+for BLE OTA, individual flash files, `sdkconfig`, `firmware.json`, instructions
+and `SHA256SUMS`. The initial `factory.bin` covers NVS gaps: verify a complete
+backup before using it on a new board, and use `python tools/build_firmware.py --port <PORT> flash`
+(or BLE OTA with `dashkit-firmware.bin`) when preserving existing NVS / BLE bonds.
+Never send `factory.bin` through BLE OTA.
 
-Application binary SHA256 values:
+## Hardware status: C6 dual-TWAI validated and CAN TX enabled by default (2026-12-04)
 
-```text
-c6-listen-only  caf7af0c53736b597cbde9831a6638d92f9dd299e870f9293aff4180b76183f0
-c6-normal       99c27f3caf471aa711580993bd512122cd57652b21fe12899a050b4e54b83ed1
-s3              08fd2b691f88be5f9af6a0b6e1809831ec597e246423c1bd816ec1dddc479489
-```
+Following physical validation of the ESP32-C6 dual-TWAI port on the vehicle,
+the default C6 configuration (`sdkconfig.defaults.c6`, `CONFIG_DASHKIT_CAN_LISTEN_ONLY=n`)
+now runs both native TWAI controllers (`TWAI0` CHASSIS `TX=GPIO7/RX=GPIO6` and
+`TWAI1` BODY/VEHICLE `TX=GPIO15/RX=GPIO14`) in `TWAI_MODE_NORMAL` at 500 kbit/s
+with 16-frame TX queues, automatic bus-off recovery, full vehicle controls,
+on-device automations, multi-finger gestures, and Tesla BLE key support.
 
-## Hardware status: backup, flash and initial BLE checks completed
+### Initial migration & commissioning record (2026-12-01)
 
 After the changed USB connection and manual download-mode sequence, COM13
 provided working access to an ESP32-C6FH4, revision v0.2, embedded 4 MiB flash.

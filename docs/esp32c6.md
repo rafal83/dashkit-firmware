@@ -1,15 +1,16 @@
-# DashKit on Car-Light-Sync ESP32-C6 hardware
+# DashKit on ESP32-C6 Dual Native TWAI (Car-Light-Sync hardware)
 
-See [the dated validation report](esp32c6-validation.md) for compiled sizes,
-test results, deliverables and the remaining physical test status.
+See [the validation report](esp32c6-validation.md) for compiled sizes,
+test results, deliverables and vehicle validation status.
 
-This is standalone DashKit firmware. Car-Light-Sync supplies only the hardware
-reference and the dual-TWAI v2 design; none of its web, Wi-Fi, ESP-NOW, audio,
-lighting, GVRET or CANServer services are included. No hardware changes are needed.
+This is standalone DashKit firmware running on the ESP32-C6's two native TWAI v2
+controllers (`TWAI0` + `TWAI1`). Car-Light-Sync supplies only the hardware
+reference and pinout; none of its web, Wi-Fi, ESP-NOW, audio, lighting, GVRET
+or CANServer services are included. No hardware changes are needed.
 
-Sources inspected:
+Sources referenced:
 
-- DashKit `026d3cfe488bcac5719010ae0212bce3bd8069d4`.
+- Upstream DashKit `e4dc743460c2ded5654404b1ac9b198eab022bac`.
 - [Car-Light-Sync GPIOs](https://github.com/rafal83/Car-Light-Sync/blob/93dbf75ef9903bd98bc61a7e48f5d1df67c48425/include/config.h),
   [dual TWAI](https://github.com/rafal83/Car-Light-Sync/blob/93dbf75ef9903bd98bc61a7e48f5d1df67c48425/main/can_bus.c),
   and [integrated LED](https://github.com/rafal83/Car-Light-Sync/blob/93dbf75ef9903bd98bc61a7e48f5d1df67c48425/main/status_led.c).
